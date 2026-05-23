@@ -1,0 +1,62 @@
+package report
+
+import (
+	"encoding/json"
+	"os"
+	"time"
+
+	"github.com/tinkthemaker/sigil/scan"
+)
+
+// Report is the top-level JSON report.
+type Report struct {
+	GeneratedAt time.Time       `json:"generated_at"`
+	Path        string          `json:"path"`
+	Findings    []scan.Finding  `json:"findings"`
+	Summary     Summary         `json:"summary"`
+}
+
+// Summary holds aggregated counts.
+type Summary struct {
+	Total     int `json:"total"`
+	Critical  int `json:"critical"`
+	High      int `json:"high"`
+	Medium    int `json:"medium"`
+	Low       int `json:"low"`
+}
+
+// WriteJSON writes a report to a file.
+func WriteJSON(path string, findings []scan.Finding, scanPath string) error {
+	rep := Report{
+		GeneratedAt: time.Now(),
+		Path:        scanPath,
+		Findings:    findings,
+		Summary:     summarize(findings),
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	enc := json.NewEncoder(f)
+	enc.SetIndent("", "  ")
+	return enc.Encode(rep)
+}
+
+func summarize(findings []scan.Finding) Summary {
+	var s Summary
+	s.Total = len(findings)
+	for _, f := range findings {
+		switch f.Severity {
+		case scan.SeverityCritical:
+			s.Critical++
+		case scan.SeverityHigh:
+			s.High++
+		case scan.SeverityMedium:
+			s.Medium++
+		case scan.SeverityLow:
+			s.Low++
+		}
+	}
+	return s
+}

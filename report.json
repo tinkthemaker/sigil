@@ -1,0 +1,31 @@
+{
+  "generated_at": "2026-05-22T23:59:45.5446707-04:00",
+  "path": "test_config.py",
+  "findings": [
+    {
+      "file": "test_config.py",
+      "line": 1,
+      "column": 12,
+      "match": "AKIAIOSFODNN7EXAMPLE",
+      "pattern": "AWS Access Key ID",
+      "severity": "critical",
+      "confidence": 95
+    },
+    {
+      "file": "test_config.py",
+      "line": 1,
+      "column": 1,
+      "match": "api_key = \"AKIAIOSFODNN7EXAMPLE\"",
+      "pattern": "Generic API Key",
+      "severity": "high",
+      "confidence": 60
+    }
+  ],
+  "summary": {
+    "total": 2,
+    "critical": 1,
+    "high": 1,
+    "medium": 0,
+    "low": 0
+  }
+}
