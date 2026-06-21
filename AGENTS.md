@@ -78,7 +78,7 @@ sigil/
 └── README.md
 ```
 
-**Max 2,500 lines including tests.** Five packages: `scan`, `locket`, `tui`, `report`, `hook`. `report` and `hook` logic stays small and lives in their own packages.
+**Max 3,000 lines including tests.** Five packages: `scan`, `locket`, `tui`, `report`, `hook`. `report` and `hook` logic stays small and lives in their own packages.
 
 ---
 

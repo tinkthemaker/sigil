@@ -1,0 +1,11 @@
+# .sigil.yaml — Sigil configuration
+# Place in your project root (or any parent of the scan target).
+# Sigil auto-discovers this file by walking up to the .git root.
+
+ignore:
+  # Additional paths to exclude from scanning.
+  # Uses .gitignore glob syntax: *, **, /, ! patterns.
+  - vendor/
+  - "*.generated.go"
+  - "**/fixtures/**"
+  - migrations/*.sql
