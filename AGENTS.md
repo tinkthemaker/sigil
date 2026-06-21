@@ -14,7 +14,7 @@ Sigil is a secrets discovery and remediation tool for developers. It scans codeb
 
 ---
 
-## 2. Scope Lock (v0.1)
+## 2. Scope (v0.2)
 
 ### What v0.1 IS:
 - Go CLI that scans directories for secret patterns
@@ -26,7 +26,20 @@ Sigil is a secrets discovery and remediation tool for developers. It scans codeb
 - Pre-commit hook support (`sigil hook install`)
 - JSON report output for CI integration
 
-### What v0.1 is NOT:
+### What v0.2 adds:
+- `.sigil.yaml` config file for ignoring paths/patterns (exclusions only, not custom patterns)
+- Nested `.gitignore` support (subdirectory `.gitignore` + `.git/info/exclude`)
+- `--config` flag to override config file location
+- `--json -` / `--md -` for stdout output (pipe-friendly)
+- Colored CLI output (respects `NO_COLOR`, disabled when piped)
+- Upgraded TUI text inputs (paste, cursor movement, word deletion via bubbles/textinput)
+- Locket onboarding guidance in TUI remediation screen
+- Next-steps hint after locket storage (language-aware replacement suggestion)
+- Tightened AWS Secret pattern (exact key names, not fuzzy proximity)
+- Structured `--help` for all subcommands
+- Exit code semantics: 0 clean, 1 critical findings, 2 operational error
+
+### What is NOT:
 - A secrets manager (that's locket)
 - Network-based discovery (that's SepulchrynScan)
 - Detection rule authoring (that's detectsmith)
@@ -65,22 +78,31 @@ sigil/
 └── README.md
 ```
 
-**Max 2,000 lines including tests.** Three packages max: `scan`, `locket`, `tui`. `report` and `hook` logic stays small and lives in their own packages.
+**Max 2,500 lines including tests.** Five packages: `scan`, `locket`, `tui`, `report`, `hook`. `report` and `hook` logic stays small and lives in their own packages.
 
 ---
 
-## 4. CLI Surface (stable — do not expand)
+## 4. CLI Surface
 
 ```
 sigil                      # No args: launch the interactive TUI (end-user default)
 sigil scan [path]          # Scan directory, print findings
-sigil scan [path] --json   # Output JSON report
+sigil scan [path] --json - # JSON report to stdout (pipe-friendly)
+sigil scan [path] --json F # JSON report to file
+sigil scan [path] --md -   # Markdown report to stdout
+sigil scan [path] --md F   # Markdown report to file
+sigil scan [path] --config F  # Override .sigil.yaml location
 sigil scan [path] --fix    # Interactive: suggest locket storage
+sigil scan [path] --exit-code  # Exit 1 if critical, 2 on error
 sigil hook install         # Install git pre-commit hook
 sigil hook uninstall       # Remove git pre-commit hook
 sigil --help
+sigil scan --help
+sigil hook --help
 sigil --version
 ```
+
+Exit codes: 0 clean, 1 critical findings (with --exit-code), 2 operational error.
 
 Do NOT add `sigil add`, `sigil list`, `sigil rm`, `sigil edit` — locket handles storage.
 
@@ -92,9 +114,9 @@ Deterministic regex only. Patterns defined in `scan/patterns.go`.
 
 | Pattern | Example | Severity |
 |---------|---------|----------|
-| AWS Access Key ID | `AKIAIOSFODNN7EXAMPLE` | Critical |
-| AWS Secret Key | 40-char base64 | Critical |
-| GitHub PAT (classic) | `ghp_xxxxxxxxxxxx` | Critical |
+| AWS Access Key ID | `AKIAIO...MPLE` | Critical |
+| AWS Secret Access Key | `aws_secret_access_key = ***` | Critical |
+| GitHub PAT (classic) | `***` | Critical |
 | GitHub PAT (fine-grained) | `github_pat_xxx` | Critical |
 | Generic API Key | `api_key`, `apikey`, `api-key` + value | High |
 | Generic Secret | `secret`, `password`, `passwd`, `pwd` + value | High |
@@ -103,7 +125,13 @@ Deterministic regex only. Patterns defined in `scan/patterns.go`.
 | Slack Token | `xoxb-`, `xoxp-`, `xoxa-` | High |
 | OpenAI API Key | `sk-` + 48 chars | Critical |
 
-Patterns are a slice of structs. v0.2 may add custom config.
+The AWS Secret pattern requires canonical key names (`aws_secret_access_key`,
+`aws_secret_key`, `secret_access_key`) — not fuzzy proximity to the word "aws."
+This prevents false positives on SHA1 hashes, HMAC signatures, and configuration
+values that happen to sit near "aws_*" keys.
+
+Patterns are a slice of structs. Config-driven exclusions (`.sigil.yaml`) ignore
+paths; they do not define custom detection patterns.
 
 ---
 
@@ -201,12 +229,14 @@ sigil hook install
 
 ---
 
-## 13. Non-Goals (v0.2+ ideas)
+## 13. Non-Goals
 
-- Custom pattern config file
+- Custom detection patterns via config (regex authoring)
 - Entropy-based detection
 - Git history scanning
 - Cloud provider integrations
 - Web dashboard
 - VS Code extension
 - GitHub Action
+- Global user config (`~/.sigil/config.yaml`)
+- Automatic file modification during remediation (post-locket replacement of source values)
