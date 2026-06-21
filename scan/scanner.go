@@ -15,6 +15,7 @@ const maxLineBytes = 1024 * 1024
 // Scanner walks a directory and finds secrets.
 type Scanner struct {
 	Patterns []Pattern
+	Config   *Config
 }
 
 // NewScanner creates a scanner with default patterns.
@@ -22,11 +23,18 @@ func NewScanner() *Scanner {
 	return &Scanner{Patterns: DefaultPatterns()}
 }
 
-// Scan walks the given path and returns all findings. The root's .gitignore
-// is respected; ignored files and directories are never read.
+// Scan walks the given path and returns all findings.
+// The root's .gitignore, nested .gitignore files, .git/info/exclude, and
+// .sigil.yaml config (if set) are all respected.
 func (s *Scanner) Scan(root string) ([]Finding, error) {
 	var findings []Finding
-	ignores := loadGitignore(root)
+
+	// Build the initial ignore stack from root-level sources
+	var stack ignoreStack
+	rootAbs, _ := filepath.Abs(root)
+	stack.pushList("", loadGitignoreAt(rootAbs))
+	stack.pushList("", loadGitInfoExclude(rootAbs))
+	stack.pushConfig(s.Config)
 
 	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
@@ -39,12 +47,19 @@ func (s *Scanner) Scan(root string) ([]Finding, error) {
 		rel = filepath.ToSlash(rel)
 
 		if info.IsDir() {
-			if shouldSkipDir(path) || ignores.Ignored(rel, true) {
+			// Load nested .gitignore for this directory
+			if rel != ".git" && !shouldSkipDir(path) {
+				nestedIgnores := loadGitignoreAt(path)
+				if len(nestedIgnores.rules) > 0 {
+					stack.pushList(rel, nestedIgnores)
+				}
+			}
+			if shouldSkipDir(path) || stack.ignored(rel, true) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if shouldSkipFile(rel) || ignores.Ignored(rel, false) {
+		if shouldSkipFile(rel) || stack.ignored(rel, false) {
 			return nil
 		}
 
@@ -77,7 +92,7 @@ func shouldSkipFile(rel string) bool {
 	}
 	base := filepath.Base(rel)
 	if strings.Contains(base, ".test.") || strings.HasSuffix(base, "_test.go") ||
-		strings.HasSuffix(base, ".example") || strings.HasSuffix(base, ".md") {
+		strings.HasSuffix(base, ".example") {
 		return true
 	}
 	// lockfiles hold checksums, not secrets

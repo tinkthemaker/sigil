@@ -35,28 +35,34 @@ func loadGitignore(root string) *ignoreList {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		r := ignoreRule{pattern: line}
-		if strings.HasPrefix(r.pattern, "!") {
-			r.negate = true
-			r.pattern = r.pattern[1:]
+		r := parseIgnoreLine(line)
+		if r.pattern != "" {
+			il.rules = append(il.rules, r)
 		}
-		if strings.HasSuffix(r.pattern, "/") {
-			r.dirOnly = true
-			r.pattern = strings.TrimSuffix(r.pattern, "/")
-		}
-		if strings.HasPrefix(r.pattern, "/") {
-			r.anchored = true
-			r.pattern = r.pattern[1:]
-		} else if strings.Contains(r.pattern, "/") {
-			// per gitignore semantics, a slash anywhere anchors to root
-			r.anchored = true
-		}
-		if r.pattern == "" {
-			continue
-		}
-		il.rules = append(il.rules, r)
 	}
 	return il
+}
+
+// parseIgnoreLine converts a single gitignore line into an ignoreRule.
+// Comments and blank lines yield a rule with an empty pattern.
+func parseIgnoreLine(line string) ignoreRule {
+	r := ignoreRule{pattern: line}
+	if strings.HasPrefix(r.pattern, "!") {
+		r.negate = true
+		r.pattern = r.pattern[1:]
+	}
+	if strings.HasSuffix(r.pattern, "/") {
+		r.dirOnly = true
+		r.pattern = strings.TrimSuffix(r.pattern, "/")
+	}
+	if strings.HasPrefix(r.pattern, "/") {
+		r.anchored = true
+		r.pattern = r.pattern[1:]
+	} else if strings.Contains(r.pattern, "/") {
+		// per gitignore semantics, a slash anywhere anchors to root
+		r.anchored = true
+	}
+	return r
 }
 
 // Ignored reports whether rel (slash-separated, relative to scan root)

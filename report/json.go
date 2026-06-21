@@ -2,6 +2,7 @@ package report
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"time"
 
@@ -25,23 +26,28 @@ type Summary struct {
 	Low      int `json:"low"`
 }
 
-// WriteJSON writes a report to a file. Matches are masked so the report
-// itself never becomes a secrets leak.
-func WriteJSON(path string, findings []scan.Finding, scanPath string) error {
+// WriteJSONWriter writes a JSON report to any writer. Matches are masked.
+func WriteJSONWriter(w io.Writer, findings []scan.Finding, scanPath string) error {
 	rep := Report{
 		GeneratedAt: time.Now(),
 		Path:        scanPath,
 		Findings:    maskAll(findings),
 		Summary:     summarize(findings),
 	}
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(rep)
+}
+
+// WriteJSON writes a report to a file. Matches are masked so the report
+// itself never becomes a secrets leak.
+func WriteJSON(path string, findings []scan.Finding, scanPath string) error {
 	f, err := os.Create(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	enc := json.NewEncoder(f)
-	enc.SetIndent("", "  ")
-	return enc.Encode(rep)
+	return WriteJSONWriter(f, findings, scanPath)
 }
 
 // maskAll copies findings with matches masked for safe persistence.
