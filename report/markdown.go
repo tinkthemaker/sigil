@@ -8,7 +8,7 @@ import (
 	"github.com/tinkthemaker/sigil/scan"
 )
 
-// WriteMarkdown writes a human-readable summary.
+// WriteMarkdown writes a human-readable summary. Matches are masked.
 func WriteMarkdown(path string, findings []scan.Finding, scanPath string) error {
 	var b strings.Builder
 	b.WriteString("# Sigil Scan Report\n\n")
@@ -30,7 +30,7 @@ func WriteMarkdown(path string, findings []scan.Finding, scanPath string) error 
 			b.WriteString(fmt.Sprintf("- **Line:** %d\n", f.Line))
 			b.WriteString(fmt.Sprintf("- **Column:** %d\n", f.Column))
 			b.WriteString(fmt.Sprintf("- **Severity:** %s\n", f.Severity))
-			b.WriteString(fmt.Sprintf("- **Match:** `%s`\n\n", f.Match))
+			b.WriteString(fmt.Sprintf("- **Match:** `%s`\n\n", f.Masked()))
 		}
 	}
 

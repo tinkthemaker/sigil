@@ -20,8 +20,10 @@ func DefaultPatterns() []Pattern {
 			Confidence: 95,
 		},
 		{
+			// bare 40-char base64 matches every checksum in go.sum and
+			// friends, so require nearby aws/secret context
 			Name:       "AWS Secret Access Key",
-			Regex:      regexp.MustCompile(`[A-Za-z0-9/+=]{40}`),
+			Regex:      regexp.MustCompile(`(?i)aws[\w.-]{0,20}\s*[:=]\s*["']?[A-Za-z0-9/+=]{40}["']?`),
 			Severity:   SeverityCritical,
 			Confidence: 70,
 		},

@@ -1,0 +1,13 @@
+# binaries
+sigil
+sigil.exe
+
+# scan reports
+sigil-report.json
+sigil-report.md
+report.json
+report.md
+
+# go
+*.test
+*.out

@@ -72,6 +72,7 @@ sigil/
 ## 4. CLI Surface (stable — do not expand)
 
 ```
+sigil                      # No args: launch the interactive TUI (end-user default)
 sigil scan [path]          # Scan directory, print findings
 sigil scan [path] --json   # Output JSON report
 sigil scan [path] --fix    # Interactive: suggest locket storage
