@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"github.com/tinkthemaker/sigil/locket"
 	"github.com/tinkthemaker/sigil/report"
@@ -65,12 +66,12 @@ type Model struct {
 	height  int
 
 	// scan
-	path     string
-	scanning bool
-	scanned  bool
-	frame    int
-	scanErr  string
-	scanDur  time.Duration
+	pathInput textinput.Model
+	scanning  bool
+	scanned   bool
+	frame     int
+	scanErr   string
+	scanDur   time.Duration
 
 	// review
 	items   []item
@@ -79,11 +80,11 @@ type Model struct {
 	details bool
 
 	// remediate
-	target  int
-	name    string
-	manual  string
-	remErr  string
-	remBusy bool
+	target    int
+	nameInput textinput.Model
+	manual    string
+	remErr    string
+	remBusy   bool
 
 	locket  *locket.Client
 	toast   string
@@ -92,7 +93,7 @@ type Model struct {
 
 // Init starts the first scan immediately so the spinner is honest.
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(runScan(m.path), spinTick())
+	return tea.Batch(runScan(m.pathInput.Value()), spinTick())
 }
 
 func runScan(path string) tea.Cmd {
@@ -173,7 +174,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.items[msg.idx].status = statusRemediated
 		m.items[msg.idx].storedAs = msg.name
 		m.screen = ReviewScreen
-		return m, m.setToast("◆ stored in locket as " + msg.name)
+		return m, m.setToast(replacementHint(m.items[msg.idx].finding, msg.name))
 
 	case toastClearMsg:
 		if msg.id == m.toastID {
@@ -210,17 +211,14 @@ func (m Model) handleScanKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	}
 	switch msg.String() {
 	case "enter":
-		if strings.TrimSpace(m.path) == "" {
-			m.path = "."
+		path := strings.TrimSpace(m.pathInput.Value())
+		if path == "" {
+			path = "."
+			m.pathInput.SetValue(path)
 		}
 		m.scanning = true
 		m.scanErr = ""
-		return m, tea.Batch(runScan(m.path), spinTick())
-	case "backspace":
-		if len(m.path) > 0 {
-			m.path = m.path[:len(m.path)-1]
-		}
-		return m, nil
+		return m, tea.Batch(runScan(path), spinTick())
 	case "tab":
 		if m.scanned {
 			m.screen = ReviewScreen
@@ -229,10 +227,11 @@ func (m Model) handleScanKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "esc":
 		return m, tea.Quit
 	}
-	if t := msg.Key().Text; t != "" {
-		m.path += t
-	}
-	return m, nil
+	// Delegate all other keypresses (typing, cursor movement, paste,
+	// word deletion) to the textinput component.
+	var cmd tea.Cmd
+	m.pathInput, cmd = m.pathInput.Update(msg)
+	return m, cmd
 }
 
 func (m Model) handleReviewKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -270,7 +269,7 @@ func (m Model) handleReviewKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "r", "enter":
 		if m.cursor < len(m.items) && m.items[m.cursor].status == statusPending {
 			m.target = m.cursor
-			m.name = suggestName(m.items[m.cursor].finding)
+			m.nameInput.SetValue(suggestName(m.items[m.cursor].finding))
 			m.manual, m.remErr = "", ""
 			m.screen = RemediateScreen
 		}
@@ -294,7 +293,7 @@ func (m Model) handleRemediateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			m.screen = ReviewScreen
 		case "m":
 			m.items[m.target].status = statusRemediated
-			m.items[m.target].storedAs = m.name
+			m.items[m.target].storedAs = m.nameInput.Value()
 			m.screen = ReviewScreen
 			return m, m.setToast("marked as handled · run the command above")
 		}
@@ -305,25 +304,21 @@ func (m Model) handleRemediateKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		m.screen = ReviewScreen
 		return m, nil
 	case "enter":
-		if strings.TrimSpace(m.name) == "" {
+		name := strings.TrimSpace(m.nameInput.Value())
+		if name == "" {
 			return m, nil
 		}
 		m.remBusy = true
 		m.remErr = ""
 		return m, tea.Batch(
-			runRemediate(m.locket, m.target, strings.TrimSpace(m.name), m.items[m.target].finding.Match),
+			runRemediate(m.locket, m.target, name, m.items[m.target].finding.Match),
 			spinTick(),
 		)
-	case "backspace":
-		if len(m.name) > 0 {
-			m.name = m.name[:len(m.name)-1]
-		}
-		return m, nil
 	}
-	if t := msg.Key().Text; t != "" {
-		m.name += t
-	}
-	return m, nil
+	// Delegate typing to textinput
+	var cmd tea.Cmd
+	m.nameInput, cmd = m.nameInput.Update(msg)
+	return m, cmd
 }
 
 func (m Model) handleSummaryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
@@ -335,12 +330,12 @@ func (m Model) handleSummaryKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case "1":
 		m.screen = ScanScreen
 	case "j":
-		if err := report.WriteJSON("sigil-report.json", m.findings(), m.path); err != nil {
+		if err := report.WriteJSON("sigil-report.json", m.findings(), m.pathInput.Value()); err != nil {
 			return m, m.setToast("export failed: " + err.Error())
 		}
 		return m, m.setToast("◆ wrote sigil-report.json")
 	case "m":
-		if err := report.WriteMarkdown("sigil-report.md", m.findings(), m.path); err != nil {
+		if err := report.WriteMarkdown("sigil-report.md", m.findings(), m.pathInput.Value()); err != nil {
 			return m, m.setToast("export failed: " + err.Error())
 		}
 		return m, m.setToast("◆ wrote sigil-report.md")
@@ -431,14 +426,25 @@ func suggestName(f scan.Finding) string {
 
 // Run launches the TUI on the scan screen and starts scanning path.
 func Run(path, version string) error {
+	pi := textinput.New()
+	pi.SetValue(path)
+	pi.Prompt = "path → "
+	pi.CharLimit = 256
+	pi.Focus()
+
+	ni := textinput.New()
+	ni.Prompt = ""
+	ni.CharLimit = 128
+
 	m := Model{
-		screen:   ScanScreen,
-		version:  version,
-		path:     path,
-		scanning: true,
-		locket:   locket.NewClient(),
-		width:    80,
-		height:   24,
+		screen:    ScanScreen,
+		version:   version,
+		pathInput: pi,
+		nameInput: ni,
+		scanning:  true,
+		locket:    locket.NewClient(),
+		width:     80,
+		height:    24,
 	}
 	_, err := tea.NewProgram(m).Run()
 	return err

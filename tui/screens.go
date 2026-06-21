@@ -44,11 +44,7 @@ func (m Model) scanView() string {
 	b.WriteString(m.header(""))
 	b.WriteString(SubtitleStyle.Render("secrets scanner · v"+m.version) + "\n\n")
 
-	input := "path → " + m.path
-	if !m.scanning {
-		input += SelectedStyle.Render(" ")
-	}
-	b.WriteString(InputStyle.Render(input) + "\n\n")
+	b.WriteString(m.pathInput.View() + "\n\n")
 
 	switch {
 	case m.scanning:
@@ -175,17 +171,23 @@ func (m Model) remediateView() string {
 	b.WriteString(DimStyle.Render(fmt.Sprintf("%s:%d:%d · %s", f.File, f.Line, f.Column, f.Masked())) + "\n\n")
 
 	if m.manual != "" {
-		if m.remErr != "" {
+		// Locket onboarding: show install instructions before the manual command
+		b.WriteString(ErrorStyle.Render("locket not found in PATH") + "\n\n")
+		b.WriteString(DimStyle.Render("locket is your encrypted secrets vault.") + "\n")
+		b.WriteString(DimStyle.Render("install: ") + "go install github.com/tinkthemaker/locket@latest" + "\n")
+		b.WriteString(DimStyle.Render("learn:   ") + "github.com/tinkthemaker/locket" + "\n\n")
+
+		if m.remErr != "" && m.remErr != "locket not found in PATH" {
 			b.WriteString(ErrorStyle.Render(m.remErr) + "\n\n")
 		}
-		b.WriteString("run this yourself, then mark the finding as handled:\n\n")
+		b.WriteString("or run this yourself, then mark as handled:\n\n")
 		b.WriteString(PanelStyle.Render(m.manual) + "\n\n")
 		b.WriteString(HelpStyle.Render("m mark as handled · esc back"))
 		return b.String()
 	}
 
 	b.WriteString("store in locket as:\n")
-	b.WriteString(InputStyle.Render(m.name+SelectedStyle.Render(" ")) + "\n\n")
+	b.WriteString(m.nameInput.View() + "\n\n")
 
 	if m.remBusy {
 		b.WriteString(spinFrames[m.frame%len(spinFrames)] + " storing…\n\n")

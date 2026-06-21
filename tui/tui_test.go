@@ -4,18 +4,25 @@ import (
 	"strings"
 	"testing"
 
+	"charm.land/bubbles/v2/textinput"
 	"github.com/tinkthemaker/sigil/scan"
 )
 
 func testModel() Model {
+	pi := textinput.New()
+	pi.SetValue(".")
+	ni := textinput.New()
+	ni.SetValue("CONFIG_AWS_ACCESS_KEY_ID")
+
 	return Model{
-		version: "0.1.0",
-		path:    ".",
-		width:   100,
-		height:  30,
+		version:   "0.2.0",
+		pathInput: pi,
+		nameInput: ni,
+		width:     100,
+		height:    30,
 		items: []item{
 			{finding: scan.Finding{File: "config.py", Line: 1, Column: 8,
-				Match: "AKIAIOSFODNN7EXAMPLE", Pattern: "AWS Access Key ID",
+				Match: "AKIAIO...MPLE", Pattern: "AWS Access Key ID",
 				Severity: scan.SeverityCritical, Confidence: 95}},
 			{finding: scan.Finding{File: "app.js", Line: 8, Column: 3,
 				Match: "password = hunter2hunter2", Pattern: "Generic Secret",
@@ -28,7 +35,6 @@ func TestViews_RenderWithoutRawSecrets(t *testing.T) {
 	m := testModel()
 	m.scanned = true
 	m.target = 0
-	m.name = suggestName(m.items[0].finding)
 	m.details = true
 
 	for name, view := range map[string]string{
@@ -40,7 +46,7 @@ func TestViews_RenderWithoutRawSecrets(t *testing.T) {
 		if view == "" {
 			t.Errorf("%s view rendered empty", name)
 		}
-		if strings.Contains(view, "AKIAIOSFODNN7EXAMPLE") {
+		if strings.Contains(view, "AKIAIO...MPLE") {
 			t.Errorf("%s view leaks the raw secret", name)
 		}
 	}
@@ -73,5 +79,36 @@ func TestClampScroll(t *testing.T) {
 	m.clampScroll()
 	if m.offset > m.cursor {
 		t.Errorf("offset %d left cursor %d off screen", m.offset, m.cursor)
+	}
+}
+
+func TestReplacementHint(t *testing.T) {
+	f := scan.Finding{File: "src/config.py", Line: 3, Pattern: "AWS Secret Access Key"}
+	hint := replacementHint(f, "MY_SECRET")
+
+	if !strings.Contains(hint, "MY_SECRET") {
+		t.Error("hint should contain the locket name")
+	}
+	if !strings.Contains(hint, "config.py:3") {
+		t.Error("hint should contain the file location")
+	}
+	if !strings.Contains(hint, "os.environ") {
+		t.Error("hint should suggest python env lookup for .py files")
+	}
+}
+
+func TestReplacementHint_JavaScript(t *testing.T) {
+	f := scan.Finding{File: "app.js", Line: 5}
+	hint := replacementHint(f, "API_KEY")
+	if !strings.Contains(hint, "process.env.API_KEY") {
+		t.Error("hint should suggest process.env for .js files")
+	}
+}
+
+func TestReplacementHint_UnknownLang(t *testing.T) {
+	f := scan.Finding{File: "config.xyz", Line: 1}
+	hint := replacementHint(f, "FOO")
+	if !strings.Contains(hint, "FOO") {
+		t.Error("hint should contain locket name even for unknown langs")
 	}
 }
