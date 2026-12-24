@@ -2,14 +2,15 @@ package report
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
 	"github.com/tinkthemaker/sigil/scan"
 )
 
-// WriteMarkdown writes a human-readable summary.
-func WriteMarkdown(path string, findings []scan.Finding, scanPath string) error {
+// WriteMarkdownWriter writes a human-readable summary to any writer.
+func WriteMarkdownWriter(w io.Writer, findings []scan.Finding, scanPath string) error {
 	var b strings.Builder
 	b.WriteString("# Sigil Scan Report\n\n")
 	b.WriteString(fmt.Sprintf("**Path:** %s\n\n", scanPath))
@@ -30,9 +31,20 @@ func WriteMarkdown(path string, findings []scan.Finding, scanPath string) error 
 			b.WriteString(fmt.Sprintf("- **Line:** %d\n", f.Line))
 			b.WriteString(fmt.Sprintf("- **Column:** %d\n", f.Column))
 			b.WriteString(fmt.Sprintf("- **Severity:** %s\n", f.Severity))
-			b.WriteString(fmt.Sprintf("- **Match:** `%s`\n\n", f.Match))
+			b.WriteString(fmt.Sprintf("- **Match:** `%s`\n\n", f.Masked()))
 		}
 	}
 
-	return os.WriteFile(path, []byte(b.String()), 0644)
+	_, err := w.Write([]byte(b.String()))
+	return err
+}
+
+// WriteMarkdown writes a human-readable summary to a file. Matches are masked.
+func WriteMarkdown(path string, findings []scan.Finding, scanPath string) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	return WriteMarkdownWriter(f, findings, scanPath)
 }

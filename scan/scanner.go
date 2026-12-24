@@ -2,14 +2,20 @@ package scan
 
 import (
 	"bufio"
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
 )
 
+// maxLineBytes is the largest single line the scanner will read. Minified
+// bundles and lockfiles can exceed bufio's 64KB default.
+const maxLineBytes = 1024 * 1024
+
 // Scanner walks a directory and finds secrets.
 type Scanner struct {
 	Patterns []Pattern
+	Config   *Config
 }
 
 // NewScanner creates a scanner with default patterns.
@@ -18,20 +24,42 @@ func NewScanner() *Scanner {
 }
 
 // Scan walks the given path and returns all findings.
+// The root's .gitignore, nested .gitignore files, .git/info/exclude, and
+// .sigil.yaml config (if set) are all respected.
 func (s *Scanner) Scan(root string) ([]Finding, error) {
 	var findings []Finding
+
+	// Build the initial ignore stack from root-level sources
+	var stack ignoreStack
+	rootAbs, _ := filepath.Abs(root)
+	stack.pushList("", loadGitignoreAt(rootAbs))
+	stack.pushList("", loadGitInfoExclude(rootAbs))
+	stack.pushConfig(s.Config)
 
 	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return nil // skip unreadable
 		}
+		rel, relErr := filepath.Rel(root, path)
+		if relErr != nil || rel == "." {
+			return nil
+		}
+		rel = filepath.ToSlash(rel)
+
 		if info.IsDir() {
-			if shouldSkipDir(path) {
+			// Load nested .gitignore for this directory
+			if rel != ".git" && !shouldSkipDir(path) {
+				nestedIgnores := loadGitignoreAt(path)
+				if len(nestedIgnores.rules) > 0 {
+					stack.pushList(rel, nestedIgnores)
+				}
+			}
+			if shouldSkipDir(path) || stack.ignored(rel, true) {
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if shouldSkipFile(path) {
+		if shouldSkipFile(rel) || stack.ignored(rel, false) {
 			return nil
 		}
 
@@ -55,20 +83,32 @@ func shouldSkipDir(path string) bool {
 	return false
 }
 
-func shouldSkipFile(path string) bool {
-	ext := strings.ToLower(filepath.Ext(path))
+func shouldSkipFile(rel string) bool {
+	ext := strings.ToLower(filepath.Ext(rel))
 	switch ext {
-	case ".png", ".jpg", ".jpeg", ".gif", ".ico", ".svg", ".woff", ".woff2", ".ttf", ".eot":
+	case ".png", ".jpg", ".jpeg", ".gif", ".ico", ".svg", ".woff", ".woff2", ".ttf", ".eot",
+		".zip", ".gz", ".tar", ".jar", ".exe", ".dll", ".so", ".dylib", ".pdf":
 		return true
 	}
-	base := filepath.Base(path)
-	if strings.Contains(base, ".test.") || strings.HasSuffix(base, ".example") || strings.HasSuffix(base, ".md") {
+	base := filepath.Base(rel)
+	if strings.Contains(base, ".test.") || strings.HasSuffix(base, "_test.go") ||
+		strings.HasSuffix(base, ".example") {
 		return true
 	}
-	if strings.HasPrefix(path, "test/") || strings.Contains(path, "/test/") {
+	// lockfiles hold checksums, not secrets
+	switch base {
+	case "go.sum", "package-lock.json", "yarn.lock", "pnpm-lock.yaml", "Cargo.lock", "poetry.lock", "composer.lock", "Gemfile.lock":
+		return true
+	}
+	if strings.HasPrefix(rel, "test/") || strings.Contains(rel, "/test/") {
 		return true
 	}
 	return false
+}
+
+// isBinary sniffs leading bytes for NUL, the same heuristic git uses.
+func isBinary(buf []byte) bool {
+	return bytes.IndexByte(buf, 0) != -1
 }
 
 func (s *Scanner) scanFile(path string) ([]Finding, error) {
@@ -78,8 +118,18 @@ func (s *Scanner) scanFile(path string) ([]Finding, error) {
 	}
 	defer f.Close()
 
+	sniff := make([]byte, 512)
+	n, _ := f.Read(sniff)
+	if isBinary(sniff[:n]) {
+		return nil, nil
+	}
+	if _, err := f.Seek(0, 0); err != nil {
+		return nil, err
+	}
+
 	var findings []Finding
 	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 64*1024), maxLineBytes)
 	lineNum := 0
 
 	for scanner.Scan() {

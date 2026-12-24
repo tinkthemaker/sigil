@@ -1,6 +1,9 @@
 package scan
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // Severity levels for findings.
 type Severity string
@@ -23,8 +26,22 @@ type Finding struct {
 	Confidence int      `json:"confidence"` // 0-100
 }
 
-// String returns a human-readable summary.
+// Masked returns the matched secret with the middle replaced by asterisks,
+// safe to print to terminals, logs, and reports.
+func (f Finding) Masked() string {
+	m := f.Match
+	if len(m) <= 8 {
+		return strings.Repeat("*", len(m))
+	}
+	masked := len(m) - 6
+	if masked > 12 {
+		masked = 12
+	}
+	return m[:4] + strings.Repeat("*", masked) + m[len(m)-2:]
+}
+
+// String returns a human-readable summary. The secret itself is masked.
 func (f Finding) String() string {
 	return fmt.Sprintf("[%s] %s:%d:%d — %s (%s)",
-		f.Severity, f.File, f.Line, f.Column, f.Pattern, f.Match)
+		f.Severity, f.File, f.Line, f.Column, f.Pattern, f.Masked())
 }

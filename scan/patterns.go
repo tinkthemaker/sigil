@@ -20,10 +20,12 @@ func DefaultPatterns() []Pattern {
 			Confidence: 95,
 		},
 		{
+			// Requires canonical AWS key names to avoid false positives on
+			// SHA1 hashes, HMAC signatures, and config values near "aws_*".
 			Name:       "AWS Secret Access Key",
-			Regex:      regexp.MustCompile(`[A-Za-z0-9/+=]{40}`),
+			Regex:      regexp.MustCompile(`(?i)(aws_secret_access_key|aws_secret_key|secret_access_key)\s*[:=]\s*["']?([A-Za-z0-9/+=]{40})["']?`),
 			Severity:   SeverityCritical,
-			Confidence: 70,
+			Confidence: 85,
 		},
 		{
 			Name:       "GitHub PAT (classic)",

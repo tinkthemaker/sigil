@@ -1,11 +1,13 @@
 package locket
 
 import (
+	"bytes"
 	"fmt"
 	"os/exec"
+	"strings"
 )
 
-// Client shells out to the locket CLI.
+// Client shells out to the locket CLI. Sigil never touches encryption.
 type Client struct {
 	Binary string // path to locket binary
 }
@@ -21,21 +23,29 @@ func (c *Client) IsAvailable() bool {
 	return err == nil
 }
 
-// Add stores a secret in locket non-interactively.
+// Add stores a secret in locket non-interactively via stdin.
 func (c *Client) Add(name, value string) error {
 	cmd := exec.Command(c.Binary, "add", name, "--stdin")
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return err
+	cmd.Stdin = strings.NewReader(value)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg != "" {
+			return fmt.Errorf("locket: %s", msg)
+		}
+		return fmt.Errorf("locket: %w", err)
 	}
-	go func() {
-		stdin.Write([]byte(value))
-		stdin.Close()
-	}()
-	return cmd.Run()
+	return nil
 }
 
-// ManualCommand returns the shell command for manual execution.
+// shellQuote single-quotes s for POSIX shells, escaping embedded quotes.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// ManualCommand returns a copy-pasteable command for when locket is missing
+// or its version lacks --stdin. printf avoids echo's portability quirks.
 func (c *Client) ManualCommand(name, value string) string {
-	return fmt.Sprintf("echo '%s' | locket add %s --stdin", value, name)
+	return fmt.Sprintf("printf %%s %s | locket add %s --stdin", shellQuote(value), shellQuote(name))
 }
